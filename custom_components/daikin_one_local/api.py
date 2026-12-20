@@ -34,7 +34,7 @@ class DaikinOneLocalClient:
                 ) as resp:
                     status = resp.status
                     text = await resp.text()
-            except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            except (TimeoutError, aiohttp.ClientError) as err:
                 raise DaikinOneLocalError(f"{method} {path} failed: {err}") from err
         if not 200 <= status < 300:
             raise DaikinOneLocalError(f"{method} {path} failed: HTTP {status}{_describe_body(text)}")

@@ -1,8 +1,7 @@
-from urllib.parse import parse_qs
-import pytest
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_PORT
 from pytest_homeassistant.common import MockConfigEntry
+
 from custom_components.daikin_one_local.const import DOMAIN
 
 BASE = "http://10.0.0.50:8081"
@@ -35,7 +34,8 @@ async def test_user_flow(hass, aioclient_mock):
 
 async def test_climate_state(hass, aioclient_mock):
     await setup(hass, aioclient_mock)
-    ids = hass.states.async_entity_ids("climate"); assert len(ids) == 1
+    ids = hass.states.async_entity_ids("climate")
+    assert len(ids) == 1
     s = hass.states.get(ids[0])
     print(s.state, s.attributes)
     assert s.state == "cool"
@@ -54,7 +54,11 @@ async def test_set_temp_and_mode(hass, aioclient_mock):
     body = posts[-1][2]
     print(body)
     assert body["coolSetpoint"] == "25.6"
-    await hass.services.async_call("climate", "set_fan_mode", {"entity_id": eid, "fan_mode": "circulate"}, blocking=True)
+    await hass.services.async_call(
+        "climate", "set_fan_mode", {"entity_id": eid, "fan_mode": "circulate"}, blocking=True
+    )
     assert [c for c in aioclient_mock.mock_calls if c[0] == "POST"][-1][2]["fan"] == "2"
-    await hass.services.async_call("climate", "set_hvac_mode", {"entity_id": eid, "hvac_mode": "heat_cool"}, blocking=True)
+    await hass.services.async_call(
+        "climate", "set_hvac_mode", {"entity_id": eid, "hvac_mode": "heat_cool"}, blocking=True
+    )
     assert [c for c in aioclient_mock.mock_calls if c[0] == "POST"][-1][2]["mode"] == "3"
