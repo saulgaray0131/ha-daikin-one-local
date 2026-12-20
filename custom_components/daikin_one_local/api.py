@@ -7,6 +7,8 @@ from typing import Any
 
 import aiohttp
 
+_MAX_ERROR_BODY = 200
+
 
 class DaikinOneLocalError(Exception):
     """Raised on communication or API errors."""
@@ -30,12 +32,19 @@ class DaikinOneLocalClient:
                     data=data,
                     timeout=aiohttp.ClientTimeout(total=10),
                 ) as resp:
-                    resp.raise_for_status()
+                    status = resp.status
                     text = await resp.text()
-                # POST /control answers 200 with an empty body on success.
-                payload = json.loads(text) if text.strip() else {}
-            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
+            except (aiohttp.ClientError, asyncio.TimeoutError) as err:
                 raise DaikinOneLocalError(f"{method} {path} failed: {err}") from err
+        if not 200 <= status < 300:
+            raise DaikinOneLocalError(f"{method} {path} failed: HTTP {status}{_describe_body(text)}")
+        # POST /control answers 200 with an empty body on success.
+        if not text.strip():
+            return {}
+        try:
+            payload = json.loads(text)
+        except ValueError as err:
+            raise DaikinOneLocalError(f"{method} {path} returned invalid JSON: {err}") from err
         if isinstance(payload, dict) and payload.get("error") is True:
             raise DaikinOneLocalError(payload.get("reason", "unknown error"))
         return payload
@@ -52,11 +61,18 @@ class DaikinOneLocalClient:
         if data:
             await self._request("POST", "/control", data)
 
-    async def settings(self, **params: Any) -> None:
-        """tempUnits, setpointDelta."""
-        data = {k: _fmt(v) for k, v in params.items() if v is not None}
-        if data:
-            await self._request("POST", "/settings", data)
+
+def _describe_body(text: str) -> str:
+    text = text.strip()
+    if not text:
+        return ""
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        payload = None
+    if isinstance(payload, dict) and payload.get("reason"):
+        return f": {payload['reason']}"
+    return f": {text[:_MAX_ERROR_BODY]}"
 
 
 def _fmt(value: Any) -> str:
