@@ -8,16 +8,18 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import PERCENTAGE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DaikinConfigEntry
 from .const import STATE_NAMES
 from .entity import DaikinOneLocalEntity
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: DaikinConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
+async def async_setup_entry(
+    hass: HomeAssistant, entry: DaikinConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+) -> None:
     c = entry.runtime_data
-    ents = [
+    ents: list[SensorEntity] = [
         TempSensor(c, entry.entry_id),
         EquipmentState(c, entry.entry_id),
     ]
@@ -28,7 +30,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: DaikinConfigEntry, async
 
 class TempSensor(DaikinOneLocalEntity, SensorEntity):
     _attr_translation_key = "indoor_temperature"
-    _attr_name = "Indoor temperature"
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
@@ -43,7 +44,7 @@ class TempSensor(DaikinOneLocalEntity, SensorEntity):
 
 
 class HumSensor(DaikinOneLocalEntity, SensorEntity):
-    _attr_name = "Indoor humidity"
+    _attr_translation_key = "indoor_humidity"
     _attr_device_class = SensorDeviceClass.HUMIDITY
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = PERCENTAGE
@@ -57,14 +58,13 @@ class HumSensor(DaikinOneLocalEntity, SensorEntity):
 
 
 class EquipmentState(DaikinOneLocalEntity, SensorEntity):
-    _attr_name = "Equipment state"
+    _attr_translation_key = "equipment_state"
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = list(STATE_NAMES.values()) + ["unknown"]
-    _attr_icon = "mdi:hvac"
+    _attr_options = list(STATE_NAMES.values())
 
     def __init__(self, c, entry_id):
         super().__init__(c, entry_id, "equipment_state")
 
     @property
     def native_value(self):
-        return STATE_NAMES.get(self.coordinator.data.get("state"), "unknown")
+        return STATE_NAMES.get(self.coordinator.data.get("state"))

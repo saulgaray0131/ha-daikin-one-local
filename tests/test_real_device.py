@@ -1,8 +1,9 @@
 """Fixtures captured from the West One+ (firmware 4.1.6) on 2026-11-05."""
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-from custom_components.daikin_one_local.const import DOMAIN, DEFAULT_PORT
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.daikin_one_local.const import DEFAULT_PORT, DOMAIN
 
 HOST = "192.168.1.60"
 BASE = f"http://{HOST}"
@@ -57,5 +58,5 @@ async def test_reboot_sentinel_values_ignored(hass, aioclient_mock):
     s = hass.states.get(hass.states.async_entity_ids("climate")[0])
     assert s.attributes["current_temperature"] is None
     assert s.attributes.get("current_humidity") is None
-    temp = [i for i in hass.states.async_entity_ids("sensor") if "temperature" in i][0]
+    temp = next(i for i in hass.states.async_entity_ids("sensor") if "temperature" in i)
     assert hass.states.get(temp).state == "unknown"

@@ -1,14 +1,15 @@
 {
   "domain": "daikin_one_local",
   "name": "Daikin One Local",
-  "codeowners": ["@saxonthebeach908"],
+  "codeowners": ["@saulgaray0131"],
   "config_flow": true,
   "dependencies": [],
-  "documentation": "https://github.com/saxonthebeach908/ha-daikin-one-local",
+  "documentation": "https://github.com/saulgaray0131/ha-daikin-one-local",
   "integration_type": "device",
   "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/saulgaray0131/ha-daikin-one-local/issues",
   "requirements": [],
-  "version": "0.1.2",
+  "version": "0.2.0",
   "zeroconf": [
     {
       "type": "_http._tcp.local.",
@@ -28,6 +29,5 @@
         "brand": "amana*"
       }
     }
-  ],
-  "issue_tracker": "https://github.com/saxonthebeach908/ha-daikin-one-local/issues"
+  ]
 }

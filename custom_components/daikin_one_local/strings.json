@@ -7,15 +7,76 @@
         "description": "Enable the Local API on the thermostat first: Settings > Wi-Fi > Local API.",
         "data": {"host": "IP address or hostname", "port": "Port"}
       },
-      "confirm": {"description": "Add the Daikin One thermostat {name}?"}
+      "confirm": {"description": "Add the Daikin One thermostat {name}?"},
+      "reconfigure": {
+        "title": "Daikin One (Local API)",
+        "description": "Update the thermostat's address. The Local API must stay enabled on the thermostat.",
+        "data": {"host": "IP address or hostname", "port": "Port"}
+      }
     },
-    "error": {"cannot_connect": "Could not reach the thermostat's Local API. Check that it is enabled and the IP is correct."},
+    "error": {
+      "cannot_connect": "Could not reach the thermostat's Local API. Check that it is enabled and the IP is correct.",
+      "wrong_device": "That address answers as a different thermostat model than the one configured."
+    },
     "abort": {
       "already_configured": "This thermostat is already configured.",
-      "cannot_connect": "Could not reach the thermostat's Local API."
+      "cannot_connect": "Could not reach the thermostat's Local API.",
+      "reconfigure_successful": "The thermostat's address was updated."
     }
   },
   "options": {
     "step": {"init": {"data": {"scan_interval": "Polling interval (seconds)"}}}
+  },
+  "entity": {
+    "climate": {
+      "thermostat": {
+        "state_attributes": {
+          "fan_mode": {
+            "state": {
+              "auto": "Auto",
+              "on": "On",
+              "circulate": "Circulate"
+            }
+          },
+          "preset_mode": {
+            "state": {
+              "none": "None",
+              "emergency_heat": "Emergency heat"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "indoor_temperature": {"name": "Indoor temperature"},
+      "indoor_humidity": {"name": "Indoor humidity"},
+      "equipment_state": {
+        "name": "Equipment state",
+        "state": {
+          "cool": "Cooling",
+          "overcool_dehumidify": "Overcool to dehumidify",
+          "heat": "Heating",
+          "fan": "Fan",
+          "idle": "Idle",
+          "waiting_to_cool": "Waiting to cool",
+          "waiting_to_heat": "Waiting to heat",
+          "aux_heat": "Auxiliary heat"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "setpoint_below_min": {
+      "message": "The {setpoint} setpoint {value} is below the thermostat's {setpoint} minimum of {limit}."
+    },
+    "setpoint_above_max": {
+      "message": "The {setpoint} setpoint {value} is above the thermostat's {setpoint} maximum of {limit}."
+    },
+    "setpoint_gap_below_min": {
+      "message": "Keeping the thermostat's {gap} gap between heat and cool needs a {setpoint} setpoint of {value}, below its minimum of {limit}."
+    },
+    "setpoint_gap_above_max": {
+      "message": "Keeping the thermostat's {gap} gap between heat and cool needs a {setpoint} setpoint of {value}, above its maximum of {limit}."
+    }
   }
 }

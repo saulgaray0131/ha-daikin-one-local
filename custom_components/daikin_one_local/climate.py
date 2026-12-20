@@ -7,6 +7,7 @@ converting, to avoid 77 F turning into 76.9 F on the thermostat.
 """
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from homeassistant.components.climate import (
@@ -22,12 +23,13 @@ from homeassistant.components.climate import (
 )
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DaikinConfigEntry
 from .api import DaikinOneLocalError
 from .const import (
+    DOMAIN,
     FAN_AUTO as API_FAN_AUTO,
     FAN_ON as API_FAN_ON,
     FAN_SCHEDULED,
@@ -76,23 +78,39 @@ STATE_TO_ACTION = {
     8: HVACAction.HEATING,
 }
 
+HEAT = "heat"
+COOL = "cool"
+_SETPOINT_KEY = {HEAT: "heatSetpoint", COOL: "coolSetpoint"}
+_LIMIT_KEYS = {HEAT: ("heatSetpointMin", "heatSetpointMax"), COOL: ("coolSetpointMin", "coolSetpointMax")}
+_HEAT_MODES = (MODE_HEAT, MODE_EMERGENCY_HEAT)
 
-def _c_to_f(c: float | None) -> float | None:
-    return None if c is None else c * 9 / 5 + 32
+# Used when the thermostat reports no limits at all.
+_FALLBACK_MIN_C = 10.0
+_FALLBACK_MAX_C = 32.0
+# Celsius comparisons: limits are exact device values, the setpoint gap allows
+# for the device rounding each setpoint to 0.1 C.
+_LIMIT_EPS = 1e-6
+_DELTA_TOLERANCE_C = 0.05
+
+
+def _c_to_f(c: float) -> float:
+    return c * 9 / 5 + 32
 
 
 def _f_to_c(f: float) -> float:
     return (f - 32) * 5 / 9
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: DaikinConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
+async def async_setup_entry(
+    hass: HomeAssistant, entry: DaikinConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+) -> None:
     async_add_entities([DaikinOneLocalClimate(entry.runtime_data, entry.entry_id)])
 
 
 class DaikinOneLocalClimate(DaikinOneLocalEntity, ClimateEntity):
     _attr_name = None
+    _attr_translation_key = "thermostat"
     _attr_fan_modes = [FAN_AUTO, FAN_ON, FAN_CIRCULATE]
-    _enable_turn_on_off_backwards_compatibility = False
 
     def __init__(self, coordinator, entry_id: str) -> None:
         super().__init__(coordinator, entry_id, "climate")
@@ -111,15 +129,43 @@ class DaikinOneLocalClimate(DaikinOneLocalEntity, ClimateEntity):
     def target_temperature_step(self) -> float:
         return 1.0 if self._fahrenheit else 0.5
 
+    def _round(self, v: float) -> float:
+        """Round an entity value to what the thermostat can hold."""
+        return float(round(v)) if self._fahrenheit else round(v * 2) / 2
+
     def _out(self, c: float | None) -> float | None:
         """API (C) -> entity unit."""
         if c is None:
             return None
-        return round(_c_to_f(c)) if self._fahrenheit else round(c * 2) / 2
+        return self._round(_c_to_f(c) if self._fahrenheit else c)
 
     def _in(self, v: float) -> float:
         """Entity unit -> API (C)."""
-        return round(_f_to_c(round(v)), 1) if self._fahrenheit else round(v * 2) / 2
+        v = self._round(v)
+        return round(_f_to_c(v), 1) if self._fahrenheit else v
+
+    def _limit_out(self, c: float, lower: bool) -> float:
+        """Device limit (C) -> the most extreme entity value that stays inside it."""
+        step = self.target_temperature_step
+        raw = _c_to_f(c) if self._fahrenheit else c
+        if lower:
+            v = math.floor(raw / step) * step - step
+            while self._in(v) < c - _LIMIT_EPS:
+                v += step
+        else:
+            v = math.ceil(raw / step) * step + step
+            while self._in(v) > c + _LIMIT_EPS:
+                v -= step
+        return float(v)
+
+    def _limits(self, kind: str) -> tuple[float | None, float | None]:
+        """Entity-unit limits for one setpoint, None where the device gave none."""
+        lo_key, hi_key = _LIMIT_KEYS[kind]
+        lo, hi = self._d.get(lo_key), self._d.get(hi_key)
+        return (
+            None if lo is None else self._limit_out(lo, lower=True),
+            None if hi is None else self._limit_out(hi, lower=False),
+        )
 
     # ---- state -------------------------------------------------------
     @property
@@ -175,7 +221,7 @@ class DaikinOneLocalClimate(DaikinOneLocalEntity, ClimateEntity):
         c = self._d.get("spaceTemp")
         if c is None:
             return None
-        return round(_c_to_f(c), 1) if self._fahrenheit else c
+        return _c_to_f(c) if self._fahrenheit else c
 
     @property
     def current_humidity(self) -> float | None:
@@ -186,7 +232,7 @@ class DaikinOneLocalClimate(DaikinOneLocalEntity, ClimateEntity):
         mode = self._d.get("mode")
         if mode == MODE_COOL:
             return self._out(self._d.get("coolSetpoint"))
-        if mode in (MODE_HEAT, MODE_EMERGENCY_HEAT):
+        if mode in _HEAT_MODES:
             return self._out(self._d.get("heatSetpoint"))
         return None
 
@@ -198,17 +244,24 @@ class DaikinOneLocalClimate(DaikinOneLocalEntity, ClimateEntity):
     def native_target_temperature_low(self) -> float | None:
         return self._out(self._d.get("heatSetpoint")) if self._d.get("mode") == MODE_AUTO else None
 
+    def _range_kinds(self) -> tuple[str, ...]:
+        """Setpoints whose limits bound the current mode's slider."""
+        mode = self._d.get("mode")
+        if mode in _HEAT_MODES:
+            return (HEAT,)
+        if mode == MODE_COOL:
+            return (COOL,)
+        return (HEAT, COOL)
+
     @property
     def min_temp(self) -> float:
-        lo = min(x for x in (self._d.get("heatSetpointMin"), self._d.get("coolSetpointMin")) if x is not None) if any(
-            self._d.get(k) is not None for k in ("heatSetpointMin", "coolSetpointMin")) else 10.0
-        return self._out(lo)
+        fallback = self._limit_out(_FALLBACK_MIN_C, lower=True)
+        return min(fallback if (lo := self._limits(k)[0]) is None else lo for k in self._range_kinds())
 
     @property
     def max_temp(self) -> float:
-        hi = max(x for x in (self._d.get("heatSetpointMax"), self._d.get("coolSetpointMax")) if x is not None) if any(
-            self._d.get(k) is not None for k in ("heatSetpointMax", "coolSetpointMax")) else 32.0
-        return self._out(hi)
+        fallback = self._limit_out(_FALLBACK_MAX_C, lower=False)
+        return max(fallback if (hi := self._limits(k)[1]) is None else hi for k in self._range_kinds())
 
     @property
     def fan_mode(self) -> str | None:
@@ -247,7 +300,10 @@ class DaikinOneLocalClimate(DaikinOneLocalEntity, ClimateEntity):
         await self.async_set_hvac_mode(HVACMode.OFF)
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
-        await self._send(mode=MODE_EMERGENCY_HEAT if preset_mode == PRESET_EMERGENCY else MODE_HEAT)
+        if preset_mode == PRESET_EMERGENCY:
+            await self._send(mode=MODE_EMERGENCY_HEAT)
+        elif self._d.get("mode") == MODE_EMERGENCY_HEAT:
+            await self._send(mode=MODE_HEAT)
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         await self._send(fan=FAN_API[fan_mode])
@@ -257,35 +313,80 @@ class DaikinOneLocalClimate(DaikinOneLocalEntity, ClimateEntity):
         if (hm := kwargs.get(ATTR_HVAC_MODE)) is not None:
             params["mode"] = HVAC_TO_API[hm]
         mode = params.get("mode", self._d.get("mode"))
+
+        requested: dict[str, float] = {}
         if (t := kwargs.get(ATTR_TEMPERATURE)) is not None:
-            if mode in (MODE_HEAT, MODE_EMERGENCY_HEAT):
-                params["heatSetpoint"] = self._in(t)
-            else:
-                params["coolSetpoint"] = self._in(t)
+            requested[HEAT if mode in _HEAT_MODES else COOL] = self._round(t)
         if (lo := kwargs.get(ATTR_TARGET_TEMP_LOW)) is not None:
-            params["heatSetpoint"] = self._in(lo)
+            requested[HEAT] = self._round(lo)
         if (hi := kwargs.get(ATTR_TARGET_TEMP_HIGH)) is not None:
-            params["coolSetpoint"] = self._in(hi)
+            requested[COOL] = self._round(hi)
+
+        for kind, value in requested.items():
+            self._check_limits(kind, value)
+        if mode == MODE_AUTO and requested:
+            requested = self._keep_setpoint_gap(requested)
+
+        for kind, value in requested.items():
+            params[_SETPOINT_KEY[kind]] = self._in(value)
         await self._send(**params)
+
+    def _check_limits(self, kind: str, value: float, gap: float | None = None) -> None:
+        """Raise when a setpoint (entity unit) is outside its own device limits."""
+        lo, hi = self._limits(kind)
+        if lo is not None and value < lo:
+            key, limit = "below_min", lo
+        elif hi is not None and value > hi:
+            key, limit = "above_max", hi
+        else:
+            return
+        placeholders = {
+            "setpoint": kind,
+            "value": self._fmt_temp(value),
+            "limit": self._fmt_temp(limit),
+        }
+        if gap is not None:
+            key = f"gap_{key}"
+            placeholders["gap"] = self._fmt_temp(gap)
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key=f"setpoint_{key}",
+            translation_placeholders=placeholders,
+        )
+
+    def _fmt_temp(self, value: float) -> str:
+        return f"{value:g} {self.native_temperature_unit}"
+
+    def _keep_setpoint_gap(self, requested: dict[str, float]) -> dict[str, float]:
+        """Push the other setpoint outward when the heat/cool gap is below setpointDelta."""
+        delta_c = self._d.get("setpointDelta")
+        current = {kind: self._out(self._d.get(_SETPOINT_KEY[kind])) for kind in (HEAT, COOL)}
+        heat = requested.get(HEAT, current[HEAT])
+        cool = requested.get(COOL, current[COOL])
+        if not delta_c or heat is None or cool is None:
+            return requested
+        if self._fahrenheit:
+            delta = float(round(delta_c * 9 / 5))
+            tolerance = 0.0
+        else:
+            delta = delta_c
+            tolerance = _DELTA_TOLERANCE_C
+        if cool - heat >= delta - tolerance:
+            return requested
+
+        cool_moved = COOL in requested and requested[COOL] != current[COOL]
+        heat_moved = HEAT in requested and requested[HEAT] != current[HEAT]
+        step = self.target_temperature_step
+        if cool_moved and not heat_moved:
+            pushed = math.floor((cool - delta + tolerance) / step) * step
+            self._check_limits(HEAT, pushed, gap=delta)
+            return {HEAT: pushed, COOL: cool}
+        pushed = math.ceil((heat + delta - tolerance) / step) * step
+        self._check_limits(COOL, pushed, gap=delta)
+        return {HEAT: heat, COOL: pushed}
 
     @callback
     def _handle_coordinator_update(self) -> None:
         if self.hvac_mode not in (None, HVACMode.OFF):
             self._last_on_mode = self.hvac_mode
         super()._handle_coordinator_update()
-
-
-
-# Home Assistant 2026.11 renamed the climate temperature properties with a
-# native_ prefix; the old names stop working in 2027.11. On older cores,
-# expose the same implementations under the old names so both work, without
-# triggering the deprecation warning on new cores.
-if not hasattr(ClimateEntity, "native_current_temperature"):  # pragma: no cover
-    for _old in (
-        "temperature_unit",
-        "current_temperature",
-        "target_temperature",
-        "target_temperature_high",
-        "target_temperature_low",
-    ):
-        setattr(DaikinOneLocalClimate, _old, getattr(DaikinOneLocalClimate, f"native_{_old}"))
