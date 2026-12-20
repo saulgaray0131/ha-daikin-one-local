@@ -36,7 +36,7 @@ Setpoints are sent in Celsius as the API requires. When the thermostat is set to
 
 1. Each setpoint is checked against the thermostat's own limits for that setpoint (`heatSetpointMin/Max`, `coolSetpointMin/Max`). Out of range values are rejected with a clear error instead of being sent.
 2. In Fahrenheit the limits are whole degrees chosen so the value sent stays inside the device limit. A cool range of 12.8 to 32.2 °C becomes 55 to 90 °F, and a heat range of 10 to 29.4 °C becomes 50 to 85 °F.
-3. In Auto, cool must stay at least `setpointDelta` above heat. When a change would close the gap, the other setpoint moves outward to keep it, like on the thermostat. If that would push it past its own limit, the change is rejected. In Fahrenheit the gap is compared in whole degrees.
+3. In Auto, cool must stay at least `setpointDelta` above heat. When a change would close the gap, the other setpoint moves outward to keep it, like on the thermostat. If that would push it past its own limit, the change is rejected. The gap is checked on the °C values sent to the thermostat, so in Fahrenheit a 5 °F gap can need 6 °F after rounding (62/67 °F is sent as 62/68 °F).
 4. The slider range follows the mode: heat limits in Heat, cool limits in Cool, and heat minimum to cool maximum in Auto.
 
 ## Limitations of the Local API
@@ -68,6 +68,8 @@ Version 0.2.0 changes these things compared with upstream 0.1.2:
 6. The device shows the thermostat's name and its real manufacturer (DK shows as Daikin), with its MAC when known. Entity names, states and errors come from translations.
 7. Uses the Home Assistant 2026.11 climate API directly and passes the config entry to the coordinator.
 8. Adds GitHub Actions for hassfest, HACS validation, pytest and ruff.
+
+Version 0.2.1 checks the Auto gap on the °C values the thermostat receives. Pairs like 62/67 °F that round to less than `setpointDelta` now push the other setpoint one more degree instead of being refused by the thermostat.
 
 ## Development
 
