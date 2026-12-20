@@ -93,13 +93,34 @@ async def test_heat_above_max_rejected_celsius(hass, aioclient_mock):
     ("low", "high", "body"),
     [
         (68, 73, {"heatSetpoint": "20.0", "coolSetpoint": "22.8"}),
-        (69, 74, {"heatSetpoint": "20.6", "coolSetpoint": "23.3"}),
+        (64, 69, {"heatSetpoint": "17.8", "coolSetpoint": "20.6"}),
     ],
 )
-async def test_five_degree_gap_accepted(hass, aioclient_mock, low, high, body):
+async def test_sent_celsius_gap_accepted(hass, aioclient_mock, low, high, body):
     await setup_entry(hass, aioclient_mock)
     await _set(hass, target_temp_low=low, target_temp_high=high)
     assert posts(aioclient_mock)[-1] == body
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "body"),
+    [
+        (62, 67, {"heatSetpoint": "16.7", "coolSetpoint": "20.0"}),  # 62/68 F
+        (69, 74, {"heatSetpoint": "20.6", "coolSetpoint": "23.9"}),  # 69/75 F
+        (71, 76, {"heatSetpoint": "21.7", "coolSetpoint": "25.0"}),  # 71/77 F
+        (65, 67, {"heatSetpoint": "18.3", "coolSetpoint": "21.1"}),  # 65/70 F
+    ],
+)
+async def test_gap_short_after_rounding_pushes_cool(hass, aioclient_mock, low, high, body):
+    await setup_entry(hass, aioclient_mock)
+    await _set(hass, target_temp_low=low, target_temp_high=high)
+    assert posts(aioclient_mock)[-1] == body
+
+
+async def test_lowering_cool_pushes_heat_past_rounding(hass, aioclient_mock):
+    await setup_entry(hass, aioclient_mock, {"heatSetpoint": 20.6, "coolSetpoint": 25.0})  # 69/77 F
+    await _set(hass, target_temp_low=69, target_temp_high=74)
+    assert posts(aioclient_mock)[-1] == {"heatSetpoint": "20.0", "coolSetpoint": "23.3"}  # 68/74 F
 
 
 async def test_raising_heat_pushes_cool_up(hass, aioclient_mock):
@@ -147,6 +168,19 @@ async def test_gap_push_celsius(hass, aioclient_mock):
     assert posts(aioclient_mock)[-1] == {"heatSetpoint": "19.5", "coolSetpoint": "22.5"}
     await _set(hass, target_temp_low=20, target_temp_high=22.8)  # rounds to 23.0, gap 3.0
     assert posts(aioclient_mock)[-1] == {"heatSetpoint": "20.0", "coolSetpoint": "23.0"}
+    await _set(hass, target_temp_low=21, target_temp_high=23)
+    assert posts(aioclient_mock)[-1] == {"heatSetpoint": "21.0", "coolSetpoint": "24.0"}
+
+
+async def test_gap_equal_to_delta_accepted_celsius(hass, aioclient_mock):
+    await setup_entry(
+        hass,
+        aioclient_mock,
+        {"tempUnits": 1, "heatSetpoint": 20.0, "coolSetpoint": 23.0, "setpointDelta": 2.5},
+        metric=True,
+    )
+    await _set(hass, target_temp_low=20.5, target_temp_high=23)
+    assert posts(aioclient_mock)[-1] == {"heatSetpoint": "20.5", "coolSetpoint": "23.0"}
 
 
 async def test_partial_range_fills_from_current(hass, aioclient_mock):

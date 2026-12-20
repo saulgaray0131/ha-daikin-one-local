@@ -87,10 +87,8 @@ _HEAT_MODES = (MODE_HEAT, MODE_EMERGENCY_HEAT)
 # Used when the thermostat reports no limits at all.
 _FALLBACK_MIN_C = 10.0
 _FALLBACK_MAX_C = 32.0
-# Celsius comparisons: limits are exact device values, the setpoint gap allows
-# for the device rounding each setpoint to 0.1 C.
+# Limits and the setpoint gap are compared on the Celsius values sent.
 _LIMIT_EPS = 1e-6
-_DELTA_TOLERANCE_C = 0.05
 
 
 def _c_to_f(c: float) -> float:
@@ -357,33 +355,35 @@ class DaikinOneLocalClimate(DaikinOneLocalEntity, ClimateEntity):
     def _fmt_temp(self, value: float) -> str:
         return f"{value:g} {self.native_temperature_unit}"
 
+    def _sent_c(self, value: float) -> float:
+        """Entity value -> the Celsius value the thermostat receives (0.1 C)."""
+        return round(self._in(value), 1)
+
+    def _gap_ok(self, heat: float, cool: float, delta_c: float) -> bool:
+        return self._sent_c(cool) - self._sent_c(heat) >= delta_c - _LIMIT_EPS
+
     def _keep_setpoint_gap(self, requested: dict[str, float]) -> dict[str, float]:
         """Push the other setpoint outward when the heat/cool gap is below setpointDelta."""
         delta_c = self._d.get("setpointDelta")
         current = {kind: self._out(self._d.get(_SETPOINT_KEY[kind])) for kind in (HEAT, COOL)}
         heat = requested.get(HEAT, current[HEAT])
         cool = requested.get(COOL, current[COOL])
-        if not delta_c or heat is None or cool is None:
-            return requested
-        if self._fahrenheit:
-            delta = float(round(delta_c * 9 / 5))
-            tolerance = 0.0
-        else:
-            delta = delta_c
-            tolerance = _DELTA_TOLERANCE_C
-        if cool - heat >= delta - tolerance:
+        if not delta_c or heat is None or cool is None or self._gap_ok(heat, cool, delta_c):
             return requested
 
+        gap = float(round(delta_c * 9 / 5)) if self._fahrenheit else delta_c
         cool_moved = COOL in requested and requested[COOL] != current[COOL]
         heat_moved = HEAT in requested and requested[HEAT] != current[HEAT]
         step = self.target_temperature_step
         if cool_moved and not heat_moved:
-            pushed = math.floor((cool - delta + tolerance) / step) * step
-            self._check_limits(HEAT, pushed, gap=delta)
-            return {HEAT: pushed, COOL: cool}
-        pushed = math.ceil((heat + delta - tolerance) / step) * step
-        self._check_limits(COOL, pushed, gap=delta)
-        return {HEAT: heat, COOL: pushed}
+            while not self._gap_ok(heat, cool, delta_c):
+                heat -= step
+            self._check_limits(HEAT, heat, gap=gap)
+            return {HEAT: heat, COOL: cool}
+        while not self._gap_ok(heat, cool, delta_c):
+            cool += step
+        self._check_limits(COOL, cool, gap=gap)
+        return {HEAT: heat, COOL: cool}
 
     @callback
     def _handle_coordinator_update(self) -> None:
