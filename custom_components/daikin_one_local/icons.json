@@ -1,0 +1,7 @@
+{
+  "entity": {
+    "sensor": {
+      "equipment_state": {"default": "mdi:hvac"}
+    }
+  }
+}
