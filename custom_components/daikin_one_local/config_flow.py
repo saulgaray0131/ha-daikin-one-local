@@ -92,7 +92,7 @@ class DaikinOneLocalConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._abort_if_unique_id_configured()
             for other in self._async_current_entries(include_ignore=False):
                 if other.unique_id != mac and other.data.get(CONF_HOST) == host:
-                    if normalize_mac(other.unique_id) is None:
+                    if entry is None and normalize_mac(other.unique_id) is None:
                         self.hass.config_entries.async_update_entry(other, unique_id=mac)
                     return self.async_abort(reason="already_configured")
         else:

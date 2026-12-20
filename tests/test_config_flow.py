@@ -113,6 +113,15 @@ async def test_zeroconf_keeps_existing_mac_unique_id_on_host_match(hass, aioclie
     assert entry.unique_id == "112233445566"
 
 
+async def test_zeroconf_does_not_migrate_onto_an_existing_mac_entry(hass, aioclient_mock):
+    by_mac = _entry(hass, host=NEW_HOST, unique_id=MAC)
+    by_host = _entry(hass, unique_id=HOST)
+    r = await _discover(hass, _zeroconf())
+    assert r["reason"] == "already_configured"
+    assert by_host.unique_id == HOST
+    assert by_mac.unique_id == MAC
+
+
 async def test_zeroconf_without_mac_dedupes_by_host(hass, aioclient_mock):
     _entry(hass, unique_id=MAC)
     r = await _discover(hass, _zeroconf(mac=None))
