@@ -1,7 +1,7 @@
 """Fixtures captured from the West One+ (firmware 4.1.6) on 2026-11-05."""
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 from custom_components.daikin_one_local.const import DOMAIN, DEFAULT_PORT
 
 HOST = "192.168.1.60"

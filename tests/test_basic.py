@@ -2,7 +2,7 @@ from urllib.parse import parse_qs
 import pytest
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_PORT
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 from custom_components.daikin_one_local.const import DOMAIN
 
 BASE = "http://10.0.0.50:8081"
